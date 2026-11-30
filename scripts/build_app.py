@@ -420,7 +420,7 @@ async function onCloudSummarize(){
     const raw=await api('cloud_status'); if(!raw) return;
     const s=typeof raw==='string'?JSON.parse(raw):raw;
     btn.textContent=s.message||'云端总结中…';
-    if(!s.running){ clearInterval(timer); await refreshAll(); alert(s.message&&s.message.startsWith('失败')?s.message:'云端总结完成'); }
+    if(!s.running){ clearInterval(timer); await refreshAll(); alert(s.ok===false?(s.message||'云端总结失败'):'云端总结完成'); }
   },500);
 }
 
@@ -590,12 +590,25 @@ function modalHtml(){
     <div class="switchrow"><span>识别引擎</span><span>本机 SenseVoice int8</span></div>
     <div class="switchrow"><span>音频处理</span><span>本机 ffmpeg + Silero VAD</span></div>
     <div class="st" style="margin-top:0.8rem">这些为当前固定配置，后续版本会开放切换。</div>`;
-  if(modalTab==='ai') return `<div class="switchrow"><span>启用云端总结 <span style="font-size:0.72rem;color:var(--muted)">（仅上传转写文字）</span></span><span class="sw ${d.cloud_enabled?'':'off'}" data-sw="cloud_enabled"><i></i></span></div>
-    <div class="field" style="margin-top:1rem"><label>API 密钥（仅存本机，不会显示明文）</label><input type="password" id="cloudKey" value="" autocomplete="off" placeholder="${d.cloud_key_set?'已保存，留空则不修改':'sk-...'}" style="width:100%;border:1px solid var(--border);border-radius:0.4rem;padding:0.45rem 0.6rem;font-size:0.8rem;background:var(--panel)"></div>
+  if(modalTab==='ai'){
+    const presetsUI=[
+      ['siliconflow','硅基流动（DeepSeek-V3.2）','https://api.siliconflow.cn/v1','deepseek-ai/DeepSeek-V3.2'],
+      ['deepseek','DeepSeek 官方（deepseek-chat）','https://api.deepseek.com/v1','deepseek-chat'],
+      ['custom','自定义（下方手动填写）','',''],
+    ];
+    const curBase=(d.cloud_base||'').replace(/\/$/,''), curModel=d.cloud_model||'';
+    let prov='custom';
+    for(const [k,,b,m] of presetsUI){ if(curBase===b && curModel===m){ prov=k; break; } }
+    return `<div class="switchrow"><span>启用云端总结 <span style="font-size:0.72rem;color:var(--muted)">（仅上传转写文字）</span></span><span class="sw ${d.cloud_enabled?'':'off'}" data-sw="cloud_enabled"><i></i></span></div>
+    <div class="field" style="margin-top:1rem"><label>服务预设</label><select id="cloudProvider" style="width:100%;border:1px solid var(--border);border-radius:0.4rem;padding:0.45rem 0.6rem;font-size:0.8rem;background:var(--panel)">
+      ${presetsUI.map(([k,label])=>`<option value="${k}" ${prov===k?'selected':''}>${label}</option>`).join('')}
+    </select><div class="st" style="margin-top:0.25rem">选预设会自动填好服务地址和模型名；换 Key 时记得选对服务商，否则会 401 认证失败。</div></div>
+    <div class="field"><label>API 密钥（仅存本机，不会显示明文）</label><input type="password" id="cloudKey" value="" autocomplete="off" placeholder="${d.cloud_key_set?'已保存，留空则不修改':'sk-...'}" style="width:100%;border:1px solid var(--border);border-radius:0.4rem;padding:0.45rem 0.6rem;font-size:0.8rem;background:var(--panel)"></div>
     <div class="st" style="margin-top:0.3rem">${d.cloud_key_set?'密钥已保存在本机设置文件，界面不回显。':'尚未配置密钥。'} <a href="javascript:void(0)" id="clearKey" style="color:var(--accent);text-decoration:none">清除已保存的密钥</a></div>
     <div class="field"><label>服务地址</label><input id="cloudBase" value="${esc(d.cloud_base||'')}" style="width:100%;border:1px solid var(--border);border-radius:0.4rem;padding:0.45rem 0.6rem;font-size:0.8rem;background:var(--panel)"></div>
     <div class="field"><label>模型</label><input id="cloudModel" value="${esc(d.cloud_model||'')}" style="width:100%;border:1px solid var(--border);border-radius:0.4rem;padding:0.45rem 0.6rem;font-size:0.8rem;background:var(--panel)"></div>
     <div class="st">云端总结会把转写文字发到上述服务，音频不上传。关闭时自动使用本机规则摘要。当前在会议详情页点「云端重写」生成。</div>`;
+  }
   const sc=d.font_scale||1;
   return `<div class="field"><label>外观主题</label><div class="seg-opt" id="themeOpt">
       <span data-v="light" class="${d.theme==='light'?'on':''}">亮色</span>
@@ -619,7 +632,19 @@ function renderModal(){
   const on=$('onNew'); if(on) onchangeSafe(on,e=>draft.on_new=e.target.value);
   const ck=$('cloudKey'); if(ck) ck.oninput=e=>{draft.cloud_api_key=e.target.value; draft.clear_cloud_key=false;};
   const ckl=$('clearKey'); if(ckl) ckl.onclick=()=>{draft.cloud_api_key=''; draft.clear_cloud_key=true; draft.cloud_key_set=false; renderModal();};
-  const cb=$('cloudBase'); if(cb) cb.oninput=e=>draft.cloud_base=e.target.value;
+  const cp=$('cloudProvider'); if(cp) cp.onchange=e=>{
+    const presets={
+      siliconflow:['https://api.siliconflow.cn/v1','deepseek-ai/DeepSeek-V3.2'],
+      deepseek:['https://api.deepseek.com/v1','deepseek-chat'],
+    };
+    if(presets[e.target.value]){
+      draft.cloud_base=presets[e.target.value][0];
+      draft.cloud_model=presets[e.target.value][1];
+      const b=$('cloudBase'), m=$('cloudModel');
+      if(b) b.value=draft.cloud_base; if(m) m.value=draft.cloud_model;
+    }
+  };
+  const cb=$('cloudBase'); if(cb) cb.oninput=e=>{draft.cloud_base=e.target.value;};
   const cm=$('cloudModel'); if(cm) cm.oninput=e=>draft.cloud_model=e.target.value;
   document.querySelectorAll('#themeOpt span').forEach(sp=>sp.onclick=()=>{
     draft.theme=sp.dataset.v;

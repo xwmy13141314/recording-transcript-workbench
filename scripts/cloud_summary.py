@@ -67,7 +67,7 @@ REDUCE_SYSTEM = """你是一名资深会议纪要撰写人。把收到的「分�
 3. **跨段去重**：同一件事在多段重复出现只写一次，取信息最全的表述。"增加500到1000台样机"与"增加500到1000台小批量样机进行验证"是同一件事，合并。
 4. 主题归类：一个主题只讲一类事，主题名要具体（"方案选型与供应商"而非"方案讨论"）。同类合并，不要把电池发热塞进"传输"。
 5. 忠实：只写材料里确实出现的信息，不编造；纠正明显的语音识别错字（如"库赛"→正确的公司名），无法确定的保留原词。数字要带语境。
-6. 全文控制在 **2000-4000 字**，5-10 个主题，每个主题 3-10 条要点。信息密度优先，不写"讨论了某某问题"这种空话。
+6. **篇幅硬约束：全文 2000-4000 字，最多 8 个主题，每个主题最多 6 条要点**。相近主题必须合并（如"FMRDS"与"来电提醒"合并为"公版功能：FMRDS与来电提醒"），单个要点不超过 60 字。宁可合并精简，也不要拆成一堆小主题。信息密度优先，不写"讨论了某某问题"这种空话。
 
 【输出 JSON】不要 markdown 代码块、不要解释，全程中文，照抄字段名。注意：下面示例里"如："后面的文字只是说明，**不要照抄到输出里**，没有就填空字符串""。
 {
@@ -109,7 +109,7 @@ def _chat(messages: list[dict], cfg: dict, max_tokens: int = 2000, retries: int 
     if not key:
         raise RuntimeError("未配置 API Key")
     body = json.dumps({
-        "model": cfg.get("cloud_model") or "deepseek-ai/DeepSeek-V3.2",
+        "model": cfg.get("cloud_model") or "deepseek-chat",
         "messages": messages,
         "max_tokens": max_tokens,
         "temperature": 0.3,
@@ -152,19 +152,47 @@ def _extract_json(text: str) -> dict:
     return json.loads(text)
 
 
+def _repair_truncated_json(text: str) -> dict | None:
+    """保守修复：模型输出被 max_tokens 截断时，截到最后一个完整数组元素并补全括号。"""
+    if not text.rstrip().endswith(("}", "]", '"')):
+        # 找最后一个完整元素的结束位置：以 "}," 或 "]" 为界
+        for marker in ("},", '"}', "],"):
+            pos = text.rfind(marker)
+            if pos > 0:
+                candidate = text[:pos + 1]
+                # 依次补数组/对象括号
+                for closing in ("}", "]"):
+                    opens = candidate.count("{") - candidate.count("}")
+                    if opens > 0:
+                        candidate += "}" * opens
+                try:
+                    obj = json.loads(candidate)
+                    return obj if isinstance(obj, dict) else None
+                except json.JSONDecodeError:
+                    continue
+    return None
+
+
 def _chat_json(messages: list[dict], cfg: dict, max_tokens: int) -> dict:
-    """调用模型并解析 JSON；解析失败重试 2 次（含清空 think），仍失败用 fallback。"""
+    """调用模型并解析 JSON；解析失败重试 2 次，末次尝试修复截断的 JSON。"""
     last = ""
+    last_raw = ""
     for attempt in range(3):
         try:
             raw = _chat(messages, cfg, max_tokens=max_tokens)
+            last_raw = raw
             return _extract_json(raw)
         except (json.JSONDecodeError, ValueError) as exc:
             last = str(exc)
-            # 追加一条用户消息，明确要求"只输出 JSON、不要解释"，再试
+            # 末次：尝试修复被截断的 JSON（长纪要常见）
+            if attempt == 2:
+                fixed = _repair_truncated_json(last_raw)
+                if fixed:
+                    return fixed
             if attempt < 2:
                 messages = messages + [{"role": "user", "content":
-                    "上一次输出无法解析为 JSON。请严格只输出一个合法 JSON 对象，不要任何解释、不要代码块。"}]
+                    "上一次输出无法解析为 JSON（可能被截断）。请严格只输出一个合法 JSON 对象，"
+                    "减少每条要点的字数，不要任何解释、不要代码块。"}]
         except Exception:
             raise
     raise RuntimeError(f"模型连续 3 次未输出合法 JSON（{last[:80]}）")
@@ -245,7 +273,7 @@ def summarize_remote(segments: list[dict], title: str = "", duration: float = 0,
         {"role": "user", "content": REDUCE_PROMPT.format(
             title=title or "会议", duration=int(duration or 0),
             n=len(chunks), material=material)},
-    ], cfg, max_tokens=6000)
+    ], cfg, max_tokens=10000)  # DeepSeek 官方输出较长，6000 会截断 JSON
 
     for k in ("summary", "title"):
         obj.setdefault(k, "")

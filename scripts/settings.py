@@ -56,10 +56,10 @@ DEFAULTS = {
     "theme": "light",          # light / dark / system
     "font_scale": 1.0,
     "cloud_enabled": False,    # 云端总结开关（默认关，本地规则回退）
-    "cloud_provider": "siliconflow",
+    "cloud_provider": "deepseek",
     "cloud_api_key": "",
-    "cloud_model": "deepseek-ai/DeepSeek-V3.2",
-    "cloud_base": "https://api.siliconflow.cn/v1",
+    "cloud_model": "deepseek-chat",
+    "cloud_base": "https://api.deepseek.com/v1",
 }
 
 # 扫描间隔可选项（分钟）

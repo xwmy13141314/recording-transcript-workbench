@@ -163,8 +163,9 @@ recording-transcript-workbench/
 | `theme` | `light` / `dark` / `system` | `light` |
 | `font_scale` | 字号缩放 0.8~1.35 | `1.0` |
 | `cloud_enabled` | 云端总结开关 | `false` |
-| `cloud_base` | OpenAI 兼容接口地址 | `https://api.siliconflow.cn/v1` |
-| `cloud_model` | 模型名 | `deepseek-ai/DeepSeek-V3.2`（实测摘要质量最好；可换其他 OpenAI 兼容模型） |
+| `cloud_provider` | 服务预设 | `deepseek`（可选 `siliconflow` / `deepseek` / `custom`，设置面板下拉切换会自动填地址和模型） |
+| `cloud_base` | OpenAI 兼容接口地址 | `https://api.deepseek.com/v1`（选硅基流动则为 `https://api.siliconflow.cn/v1`） |
+| `cloud_model` | 模型名 | `deepseek-chat`（DeepSeek 官方）；硅基流动预设为 `deepseek-ai/DeepSeek-V3.2` |
 | `cloud_api_key` | API Key（仅本机） | `""` |
 
 任何 OpenAI 兼容服务都可用（硅基流动、DeepSeek、本地 vLLM / Ollama 的 OpenAI 兼容层等），改 `cloud_base` + `cloud_model` 即可。
@@ -177,8 +178,8 @@ A：首次会加载模型，约几秒；之后 1 小时录音在普通 CPU 上�
 **Q：点时间轴没声音？**
 A：示例数据不含音频。真实录音处理后归档在 `会议记录\原始音频\`，点时间轴才会出声。
 
-**Q：云端总结报错？**
-A：先在设置里确认 `cloud_base`、`cloud_model`、API Key 三项；免费模型有速率限制，稍后重试或换模型。失败时会自动保留本机规则摘要。
+**Q：云端总结报错 / 点了没反应？**
+A：最常见是 **API Key 与服务不匹配**（401 Unauthorized）：DeepSeek 官方的 key（`sk-` 开头）要配「DeepSeek 官方」预设，硅基流动的 key 要配「硅基流动」预设。在设置 → AI 总结顶部选对「服务预设」即可自动填好地址和模型名。失败时会明确弹窗提示错误原因（不会误报"完成"），并保留原总结不变；免费模型有速率限制，稍后重试。
 
 **Q：说话人全是 `—`？**
 A：文本里没出现明确称呼时不会猜。可在「逐字稿」页点标签手动指定并保存。
