@@ -109,7 +109,7 @@ def _chat(messages: list[dict], cfg: dict, max_tokens: int = 2000, retries: int 
     if not key:
         raise RuntimeError("未配置 API Key")
     body = json.dumps({
-        "model": cfg.get("cloud_model") or "Qwen/Qwen2.5-7B-Instruct",
+        "model": cfg.get("cloud_model") or "deepseek-ai/DeepSeek-V3.2",
         "messages": messages,
         "max_tokens": max_tokens,
         "temperature": 0.3,

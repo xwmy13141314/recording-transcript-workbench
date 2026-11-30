@@ -79,6 +79,15 @@ APP_TEMPLATE = r"""<!DOCTYPE html>
   .tabpane { display:none; } .tabpane.on { display:block; }
   .card { background:var(--panel); border:1px solid var(--border); border-radius:0.6rem; padding:0.75rem 0.9rem; margin-bottom:0.65rem; }
   .card h5 { margin:0 0 0.5rem; font-size:0.85rem; font-weight:600; }
+  .card.exec { background:var(--accent-soft); border-color:transparent; }
+  .card.exec h5 { color:var(--accent); }
+  .card.exec .pt { color:var(--fg); }
+  .fold-h { display:flex; align-items:center; gap:0.35rem; cursor:pointer; user-select:none; font-size:0.85rem; font-weight:600; margin:0 0 0.5rem; }
+  .fold-h .caret { color:var(--muted); font-size:0.75rem; transition:transform .15s; }
+  .fold-h .num { margin-left:auto; font-size:0.72rem; font-weight:400; color:var(--muted); }
+  .fold-body { overflow:hidden; }
+  .card.folded .fold-body { display:none; }
+  .card.folded .fold-h .caret { transform:rotate(-90deg); }
   .pt { font-size:0.82rem; margin:0.35rem 0; line-height:1.55; }
   .pt .ts { color:var(--accent); font-family:ui-monospace,Consolas,monospace; font-size:0.72rem; margin-right:0.4rem; }
   mark { background:var(--mark); padding:0 0.1rem; border-radius:0.15rem; }
@@ -297,6 +306,7 @@ function mdInline(text){
   // 先转义再处理 **加粗**，避免 XSS；逐字稿时间戳另由 marked 处理
   return esc(text).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');
 }
+const FOLD_SECS=['关键数字','待确认','推断的说话人'];   // 次要信息默认折叠
 function renderSummaryMd(m){
   const p=parseSummary(m.summary_content);
   if(!p.sections.length) return '<div class="st">本机总结文件为空，暂用逐字稿开头。</div>';
@@ -311,8 +321,20 @@ function renderSummaryMd(m){
       return `<div class="pt${b.t!==undefined?'':' lead-pt'}">${body}</div>`;
     });
     const body = parts.length ? parts.join('') : '<div class="st">(无)</div>';
+    if(title==='摘要'||title==='概述'){
+      return `<div class="card exec"><h5>结论速览</h5>${body}</div>`;
+    }
+    if(FOLD_SECS.includes(title)){
+      const n=(sec.blocks||[]).filter(b=>b.t!==undefined||b.p!==undefined).length;
+      return `<div class="card folded"><div class="fold-h"><span class="caret">▾</span>${esc(title)}<span class="num">${n} 项</span></div><div class="fold-body">${body}</div></div>`;
+    }
     return `<div class="card"><h5>${esc(title)}</h5>${body}</div>`;
   }).join('');
+}
+function bindSummaryFold(){
+  document.querySelectorAll('.card.folded .fold-h').forEach(h=>{
+    h.onclick=()=>h.parentElement.classList.toggle('folded');
+  });
 }
 
 function renderCenter(){
@@ -350,7 +372,7 @@ function renderCenter(){
     document.querySelectorAll('.tabpane').forEach(p=>p.classList.toggle('on',p.dataset.pane===sp.dataset.tab));
     if(sp.dataset.tab==='audio') setTimeout(setAudio,0);
   });
-  bindTimeline(); bindWorkbench(); setAudio();
+  bindTimeline(); bindWorkbench(); bindSummaryFold(); setAudio();
   const cb=$('cloudBtn'); if(cb) cb.onclick=onCloudSummarize;
   bindExport();
   document.querySelectorAll('.speaker').forEach(sp=>sp.onclick=()=>{

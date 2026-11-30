@@ -164,7 +164,7 @@ recording-transcript-workbench/
 | `font_scale` | 字号缩放 0.8~1.35 | `1.0` |
 | `cloud_enabled` | 云端总结开关 | `false` |
 | `cloud_base` | OpenAI 兼容接口地址 | `https://api.siliconflow.cn/v1` |
-| `cloud_model` | 模型名 | `Qwen/Qwen2.5-7B-Instruct` |
+| `cloud_model` | 模型名 | `deepseek-ai/DeepSeek-V3.2`（实测摘要质量最好；可换其他 OpenAI 兼容模型） |
 | `cloud_api_key` | API Key（仅本机） | `""` |
 
 任何 OpenAI 兼容服务都可用（硅基流动、DeepSeek、本地 vLLM / Ollama 的 OpenAI 兼容层等），改 `cloud_base` + `cloud_model` 即可。

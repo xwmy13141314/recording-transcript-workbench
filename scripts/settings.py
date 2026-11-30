@@ -58,7 +58,7 @@ DEFAULTS = {
     "cloud_enabled": False,    # 云端总结开关（默认关，本地规则回退）
     "cloud_provider": "siliconflow",
     "cloud_api_key": "",
-    "cloud_model": "Qwen/Qwen2.5-7B-Instruct",
+    "cloud_model": "deepseek-ai/DeepSeek-V3.2",
     "cloud_base": "https://api.siliconflow.cn/v1",
 }
 
