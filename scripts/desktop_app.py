@@ -163,6 +163,46 @@ class Api:
         except Exception as exc:  # noqa: BLE001
             return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
 
+    def read_clipboard(self) -> str:
+        """读取 Windows 剪贴板文本（供 API Key 粘贴用，绕过 WebView2 粘贴限制）。"""
+        try:
+            import ctypes
+            from ctypes import wintypes
+            user32 = ctypes.windll.user32
+            kernel32 = ctypes.windll.kernel32
+            # 显式签名：64 位下 HANDLE/指针会被默认 c_int 截断，必须声明
+            user32.OpenClipboard.argtypes = [wintypes.HWND]
+            user32.OpenClipboard.restype = wintypes.BOOL
+            user32.IsClipboardFormatAvailable.argtypes = [wintypes.UINT]
+            user32.IsClipboardFormatAvailable.restype = wintypes.BOOL
+            user32.GetClipboardData.argtypes = [wintypes.UINT]
+            user32.GetClipboardData.restype = wintypes.HANDLE
+            user32.CloseClipboard.restype = wintypes.BOOL
+            kernel32.GlobalLock.argtypes = [wintypes.HANDLE]
+            kernel32.GlobalLock.restype = wintypes.LPVOID
+            kernel32.GlobalUnlock.argtypes = [wintypes.HANDLE]
+            CF_UNICODETEXT = 13
+            if not user32.IsClipboardFormatAvailable(CF_UNICODETEXT):
+                return ""
+            if not user32.OpenClipboard(0):
+                return ""
+            try:
+                handle = user32.GetClipboardData(CF_UNICODETEXT)
+                if not handle:
+                    return ""
+                ptr = kernel32.GlobalLock(handle)
+                if not ptr:
+                    return ""
+                try:
+                    return ctypes.wstring_at(ptr)
+                finally:
+                    kernel32.GlobalUnlock(handle)
+            finally:
+                user32.CloseClipboard()
+        except Exception as exc:  # noqa: BLE001
+            log(f"read_clipboard 失败: {exc}")
+            return ""
+
     def choose_folder(self) -> str:
         """打开系统文件夹选择框，返回选中的路径（取消返回空）。"""
         try:

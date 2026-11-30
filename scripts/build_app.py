@@ -603,7 +603,7 @@ function modalHtml(){
     <div class="field" style="margin-top:1rem"><label>服务预设</label><select id="cloudProvider" style="width:100%;border:1px solid var(--border);border-radius:0.4rem;padding:0.45rem 0.6rem;font-size:0.8rem;background:var(--panel)">
       ${presetsUI.map(([k,label])=>`<option value="${k}" ${prov===k?'selected':''}>${label}</option>`).join('')}
     </select><div class="st" style="margin-top:0.25rem">选预设会自动填好服务地址和模型名；换 Key 时记得选对服务商，否则会 401 认证失败。</div></div>
-    <div class="field"><label>API 密钥（仅存本机，不会显示明文）</label><input type="password" id="cloudKey" value="" autocomplete="off" placeholder="${d.cloud_key_set?'已保存，留空则不修改':'sk-...'}" style="width:100%;border:1px solid var(--border);border-radius:0.4rem;padding:0.45rem 0.6rem;font-size:0.8rem;background:var(--panel)"></div>
+    <div class="field"><label>API 密钥（仅存本机，不会显示明文）</label><div style="display:flex;gap:0.4rem;"><input type="password" id="cloudKey" value="" autocomplete="off" spellcheck="false" placeholder="${d.cloud_key_set?'已保存，留空则不修改':'粘贴或输入 API Key'}" style="flex:1;border:1px solid var(--border);border-radius:0.4rem;padding:0.45rem 0.6rem;font-size:0.8rem;background:var(--panel)"><button class="btn" id="pasteKey" style="white-space:nowrap">粘贴</button></div><div class="st" style="margin-top:0.25rem">若 Ctrl+V 粘贴无效，点「粘贴」按钮从剪贴板读取；直接键入也可以。填入后点「保存」生效。</div></div>
     <div class="st" style="margin-top:0.3rem">${d.cloud_key_set?'密钥已保存在本机设置文件，界面不回显。':'尚未配置密钥。'} <a href="javascript:void(0)" id="clearKey" style="color:var(--accent);text-decoration:none">清除已保存的密钥</a></div>
     <div class="field"><label>服务地址</label><input id="cloudBase" value="${esc(d.cloud_base||'')}" style="width:100%;border:1px solid var(--border);border-radius:0.4rem;padding:0.45rem 0.6rem;font-size:0.8rem;background:var(--panel)"></div>
     <div class="field"><label>模型</label><input id="cloudModel" value="${esc(d.cloud_model||'')}" style="width:100%;border:1px solid var(--border);border-radius:0.4rem;padding:0.45rem 0.6rem;font-size:0.8rem;background:var(--panel)"></div>
@@ -631,6 +631,18 @@ function renderModal(){
   const si=$('scanInterval'); if(si) si.onchange=e=>draft.scan_interval=Number(e.target.value);
   const on=$('onNew'); if(on) onchangeSafe(on,e=>draft.on_new=e.target.value);
   const ck=$('cloudKey'); if(ck) ck.oninput=e=>{draft.cloud_api_key=e.target.value; draft.clear_cloud_key=false;};
+  const pk=$('pasteKey'); if(pk) pk.onclick=async()=>{
+    let txt='';
+    try{ const r=await api('read_clipboard'); txt=typeof r==='string'?r:''; }catch(e){}
+    txt=(txt||'').trim();
+    if(txt){
+      draft.cloud_api_key=txt; draft.clear_cloud_key=false;
+      if(ck) ck.value=txt;
+      alert('已从剪贴板填入 API Key，记得点「保存」');
+    } else {
+      alert('剪贴板里没有文本，或读取失败。请直接键入 API Key。');
+    }
+  };
   const ckl=$('clearKey'); if(ckl) ckl.onclick=()=>{draft.cloud_api_key=''; draft.clear_cloud_key=true; draft.cloud_key_set=false; renderModal();};
   const cp=$('cloudProvider'); if(cp) cp.onchange=e=>{
     const presets={
