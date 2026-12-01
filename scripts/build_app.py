@@ -130,6 +130,15 @@ APP_TEMPLATE = r"""<!DOCTYPE html>
   .seg-opt span.on { background:var(--accent); color:#fff; border-color:var(--accent); }
   .slider { flex:1; }
   .modal-foot { display:flex; justify-content:flex-end; gap:0.5rem; margin-top:1.2rem; }
+  .batch-bar { display:flex; gap:0.4rem; align-items:center; padding-bottom:0.7rem; border-bottom:1px solid var(--border); }
+  .batch-content { overflow-y:auto; flex:1; min-height:8rem; padding:0.5rem 0; }
+  .batch-day { border:1px solid var(--border); border-radius:0.5rem; margin-bottom:0.5rem; padding:0.5rem 0.7rem; }
+  .batch-day-h { display:flex; align-items:center; gap:0.4rem; font-weight:600; font-size:0.85rem; cursor:pointer; }
+  .batch-day-h .st { font-weight:400; margin-left:auto; }
+  .batch-mts { margin-top:0.35rem; padding-left:1.4rem; }
+  .batch-mt { display:flex; align-items:center; gap:0.4rem; font-size:0.8rem; padding:0.2rem 0; cursor:pointer; }
+  .batch-kinds { display:flex; gap:1rem; align-items:center; padding-top:0.7rem; border-top:1px solid var(--border); flex-wrap:wrap; }
+  .batch-kinds label { display:flex; align-items:center; gap:0.3rem; font-size:0.82rem; cursor:pointer; }
   .prog { height:0.4rem; background:var(--hover); border-radius:0.2rem; overflow:hidden; margin-top:0.5rem; }
   .prog i { display:block; height:100%; background:var(--accent); }
   .cal { margin-top:0.4rem; }
@@ -169,6 +178,7 @@ APP_TEMPLATE = r"""<!DOCTYPE html>
   <div class="titlebar"><i class="dot r"></i><i class="dot y"></i><i class="dot g"></i></div>
   <div class="toolbar">
     <span class="brand">录音转写工作台</span>
+    <button class="btn" id="batchExportBtn">📦 批量导出</button>
     <button class="btn" id="refresh">↻ 刷新</button>
   </div>
   <div class="layout">
@@ -199,6 +209,27 @@ APP_TEMPLATE = r"""<!DOCTYPE html>
   </div>
 </div>
 
+<div class="overlay" id="batchOverlay">
+  <div class="modal" style="width:38rem;max-height:86vh;display:flex;flex-direction:column;">
+    <h3>批量导出会议资料</h3>
+    <div class="batch-bar">
+      <button class="btn" data-quick="all">全选</button>
+      <button class="btn" data-quick="7">最近 7 天</button>
+      <button class="btn" data-quick="30">最近 30 天</button>
+      <button class="btn" data-quick="none">清空</button>
+      <span class="st" id="batchCount" style="margin-left:auto">已选 0 场</span>
+    </div>
+    <div class="batch-content" id="batchList"></div>
+    <div class="batch-kinds">
+      <span class="st">导出内容：</span>
+      <label><input type="checkbox" data-kind="summary" checked> 会议总结</label>
+      <label><input type="checkbox" data-kind="transcript" checked> 逐字稿</label>
+      <label><input type="checkbox" data-kind="audio"> 原音（较大）</label>
+    </div>
+    <div class="modal-foot"><button class="btn" id="cancelBatch">取消</button><button class="btn pri" id="doBatchExport">导出为 ZIP</button></div>
+  </div>
+</div>
+
 <script id="data" type="application/json">__DATA__</script>
 <script>
 const INIT = JSON.parse(document.getElementById('data').textContent);
@@ -211,6 +242,7 @@ let calMonth = null, calDay = '';   // 录音日历：当前显示月份与选�
 let openDates = null;               // 左栏展开的日期集合（null=尚未初始化）
 let cloudState = {running:false, meeting_id:'', message:'', ok:null};  // 云端总结全局进度（切会议不丢）
 let cloudTimer = null;              // 全局唯一轮询器
+let batchSelected = new Set();      // 批量导出勾选的会议 id
 const CLOUD_PRESETS={
   siliconflow:['https://api.siliconflow.cn/v1','deepseek-ai/DeepSeek-V3.2'],
   deepseek:['https://api.deepseek.com/v1','deepseek-chat'],
@@ -433,6 +465,49 @@ async function doExport(kind){
   else if(!o.cancelled) alert('导出失败：'+(o.error||'未知错误'));
 }
 
+function batchDates(){
+  const map={};
+  meetings.forEach(m=>{ const d=meetDate(m)||'未标日期'; (map[d]=map[d]||[]).push(m); });
+  return Object.keys(map).sort().reverse().map(d=>[d,map[d]]);
+}
+function renderBatchList(){
+  const box=$('batchList'); if(!box) return;
+  const groups=batchDates();
+  box.innerHTML=groups.map(([d,ms])=>{
+    const all=ms.every(m=>batchSelected.has(m.id));
+    return `<div class="batch-day">
+      <div class="batch-day-h"><input type="checkbox" class="batch-day-cb" data-date="${esc(d)}" ${all?'checked':''}> ${esc(d)} <span class="st">${ms.length} 场</span></div>
+      <div class="batch-mts">${ms.map(m=>`<label class="batch-mt"><input type="checkbox" class="batch-mt-cb" data-id="${esc(m.id)}" ${batchSelected.has(m.id)?'checked':''}> ${esc(m.title||d)}</label>`).join('')}</div>
+    </div>`;
+  }).join('')||'<div class="st">没有可导出的会议</div>';
+  const cnt=$('batchCount'); if(cnt) cnt.textContent=`已选 ${batchSelected.size} 场`;
+  box.querySelectorAll('.batch-day-cb').forEach(cb=>cb.onchange=e=>{
+    const ms=(groups.find(g=>g[0]===e.target.dataset.date)||[])[1]||[];
+    ms.forEach(m=>e.target.checked?batchSelected.add(m.id):batchSelected.delete(m.id));
+    renderBatchList();
+  });
+  box.querySelectorAll('.batch-mt-cb').forEach(cb=>cb.onchange=e=>{
+    e.target.checked?batchSelected.add(e.target.dataset.id):batchSelected.delete(e.target.dataset.id);
+    renderBatchList();
+  });
+}
+function openBatch(){
+  batchSelected=new Set(meetings.map(m=>m.id));   // 默认全选
+  renderBatchList();
+  $('batchOverlay').classList.add('on');
+}
+async function doBatchExport(){
+  if(batchSelected.size===0){ alert('请先勾选要导出的会议'); return; }
+  const kinds=[...document.querySelectorAll('.batch-kinds input[data-kind]:checked')].map(x=>x.dataset.kind);
+  if(kinds.length===0){ alert('请至少选择一种导出内容'); return; }
+  const btn=$('doBatchExport'); btn.disabled=true; btn.textContent='打包中…';
+  const r=await api('export_batch', JSON.stringify([...batchSelected]), JSON.stringify(kinds));
+  btn.disabled=false; btn.textContent='导出为 ZIP';
+  if(!r){ alert('导出失败：未连接到本机服务'); return; }
+  const o=typeof r==='string'?JSON.parse(r):r;
+  if(o.ok){ $('batchOverlay').classList.remove('on'); alert(`已导出 ${o.meetings} 场会议（${o.files} 个文件）到：\n${o.path}`); }
+  else if(!o.cancelled) alert('导出失败：'+(o.error||'未知错误'));
+}
 function updateCloudBtn(){
   // 只更新当前可见的按钮；切到别的会议时不动它，回来由 renderCenter 按全局状态恢复
   const btn=$('cloudBtn'); if(!btn||!current) return;
@@ -740,6 +815,24 @@ document.querySelectorAll('#mtabs span').forEach(sp=>sp.onclick=()=>{
   renderModal();
 });
 $('overlay').onclick=e=>{ if(e.target===$('overlay')) closeSettings(); };
+
+// 批量导出
+$('batchExportBtn').onclick=openBatch;
+$('cancelBatch').onclick=()=>$('batchOverlay').classList.remove('on');
+$('batchOverlay').onclick=e=>{ if(e.target===$('batchOverlay')) e.target.classList.remove('on'); };
+$('doBatchExport').onclick=doBatchExport;
+document.querySelectorAll('.batch-bar button[data-quick]').forEach(btn=>btn.onclick=()=>{
+  const q=btn.dataset.quick;
+  if(q==='all') batchSelected=new Set(meetings.map(m=>m.id));
+  else if(q==='none') batchSelected=new Set();
+  else {
+    const days=Number(q), cutoff=new Date(); cutoff.setDate(cutoff.getDate()-days);
+    batchSelected=new Set(meetings.filter(m=>{
+      const d=new Date(meetDate(m)); return !isNaN(d)&&d>=cutoff;
+    }).map(m=>m.id));
+  }
+  renderBatchList();
+});
 $('refresh').onclick=async()=>{ const b=$('refresh'); b.textContent='↻ 读取中…'; await refreshAll(); b.textContent='↻ 刷新'; };
 
 $('search').oninput=e=>{

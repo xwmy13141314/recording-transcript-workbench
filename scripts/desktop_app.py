@@ -369,6 +369,70 @@ class Api:
             log(f"export_meeting 失败: {exc}")
             return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
 
+    def export_batch(self, meeting_ids_json: str, kinds_json: str) -> str:
+        """批量导出多场会议资料，按日期分目录打包成一个 zip。
+
+        meeting_ids_json: JSON 数组，会议 id 列表
+        kinds_json: JSON 数组，可选 summary/transcript/audio
+        """
+        import zipfile
+        from config import INDEX
+
+        def _safe(name: str) -> str:
+            s = "".join(c if c not in '<>:"/\\|?*' else "_" for c in str(name or ""))
+            return s.strip() or "会议"
+
+        try:
+            ids = json.loads(meeting_ids_json) if isinstance(meeting_ids_json, str) else meeting_ids_json
+            kinds = json.loads(kinds_json) if isinstance(kinds_json, str) else kinds_json
+            if not ids:
+                return json.dumps({"ok": False, "error": "没有选中任何会议"}, ensure_ascii=False)
+            kinds = [k for k in kinds if k in ("summary", "transcript", "audio")] or ["summary"]
+            idx = json.loads(INDEX.read_text(encoding="utf-8")) if INDEX.exists() else {"meetings": []}
+            by_id = {x.get("id"): x for x in idx.get("meetings", [])}
+            picked = [by_id[i] for i in ids if i in by_id]
+            if not picked:
+                return json.dumps({"ok": False, "error": "选中的会议都不存在"}, ensure_ascii=False)
+
+            if not WINDOW:
+                return json.dumps({"ok": False, "error": "窗口未就绪"}, ensure_ascii=False)
+            from datetime import datetime
+            default = f"会议资料批量导出_{datetime.now():%Y%m%d}.zip"
+            result = WINDOW.create_file_dialog(
+                webview.SAVE_DIALOG, save_filename=default,
+                file_types=(("ZIP 压缩包 (*.zip)", "所有文件 (*.*)")),
+            )
+            if not result:
+                return json.dumps({"ok": False, "cancelled": True}, ensure_ascii=False)
+            target = Path(result[0] if isinstance(result, (list, tuple)) else result)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target.suffix.lower() != ".zip":
+                target = target.with_suffix(".zip")
+
+            count = 0
+            with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zf:
+                for m in picked:
+                    date = _safe(m.get("record_date") or m.get("date") or "未标日期")
+                    base = _safe(m.get("title") or "会议")
+                    folder = f"{date}/{date}_{base}"
+                    for kind, path_key, label in (
+                        ("summary", "summary", "会议总结.md"),
+                        ("transcript", "transcript", "逐字稿.md"),
+                        ("audio", "audio", ""),
+                    ):
+                        if kind not in kinds:
+                            continue
+                        p = DATA / m.get(path_key, "")
+                        if p.exists():
+                            zf.write(p, f"{folder}/{label or p.name}")
+                            count += 1
+            log(f"批量导出成功: {len(picked)} 场 / {count} 文件 -> {target}")
+            return json.dumps({"ok": True, "path": str(target),
+                               "meetings": len(picked), "files": count}, ensure_ascii=False)
+        except Exception as exc:  # noqa: BLE001
+            log(f"export_batch 失败: {exc}")
+            return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+
     def quit(self) -> None:
         if WINDOW:
             WINDOW.destroy()
