@@ -209,6 +209,8 @@ let meetings = DB.meetings;
 let current = null, terms = [], navMode = 'all', modalTab = 'record', draft = null, processing = false;
 let calMonth = null, calDay = '';   // 录音日历：当前显示月份与选中日期
 let openDates = null;               // 左栏展开的日期集合（null=尚未初始化）
+let cloudState = {running:false, meeting_id:'', message:'', ok:null};  // 云端总结全局进度（切会议不丢）
+let cloudTimer = null;              // 全局唯一轮询器
 let stars = {}; try{ stars = JSON.parse(localStorage.getItem('luyinka_stars')||'{}'); }catch(e){}
 const $ = id => document.getElementById(id);
 const api = (name, ...args) => (window.pywebview && window.pywebview.api && window.pywebview.api[name])
@@ -356,7 +358,7 @@ function renderCenter(){
         <div data-kind="all">📦 打包下载全部 (.zip)</div>
       </div></span></div>
     <section class="tabpane on" data-pane="summary">
-      <div class="sumbar"><span class="st">${m.cloud_summary?'🤖 云端改写':'📄 本机规则摘要'}</span><button class="btn" id="cloudBtn">${settings.cloud_enabled?'云端重写总结':'开启云端总结'}</button></div>
+      <div class="sumbar"><span class="st">${m.cloud_summary?'🤖 云端改写':'📄 本机规则摘要'}</span><button class="btn" id="cloudBtn" ${cloudState.running&&cloudState.meeting_id===m.id?'disabled':''}>${cloudState.running&&cloudState.meeting_id===m.id?(esc(cloudState.message)||'云端总结中…'):(settings.cloud_enabled?'云端重写总结':'开启云端总结')}</button></div>
       ${m.summary_content ? renderSummaryMd(m) : `<div class="card"><h5>一句话摘要</h5><div class="pt">${marked(lead,terms)}</div></div>
       <div class="card"><h5>关键要点</h5>${segs.slice(0,8).map(s=>`<div class="pt"><span class="ts">${fmt(s.start)}</span>${marked(s.text,terms)}</div>`).join('')||'<div class="st">(无)</div>'}</div>`}
     </section>
@@ -411,17 +413,38 @@ async function doExport(kind){
   else if(!o.cancelled) alert('导出失败：'+(o.error||'未知错误'));
 }
 
-async function onCloudSummarize(){
-  if(!settings.cloud_enabled){ openSettings(); document.querySelector('#mtabs span[data-tab="ai"]')?.click(); alert('请先在「设置 → AI 总结」里开启并填写 API Key'); return; }
-  const btn=$('cloudBtn'); btn.textContent='云端总结中…'; btn.disabled=true;
-  const r=await api('cloud_summarize', current.id);
-  if(r){ const o=typeof r==='string'?JSON.parse(r):r; if(o.started===false){ alert(o.error||'无法开始'); btn.textContent='云端重写总结'; btn.disabled=false; return; } }
-  const timer=setInterval(async()=>{
+function updateCloudBtn(){
+  // 只更新当前可见的按钮；切到别的会议时不动它，回来由 renderCenter 按全局状态恢复
+  const btn=$('cloudBtn'); if(!btn||!current) return;
+  const busy=cloudState.running&&cloudState.meeting_id===current.id;
+  if(busy){ btn.textContent=cloudState.message||'云端总结中…'; btn.disabled=true; }
+  else { btn.textContent=settings.cloud_enabled?'云端重写总结':'开启云端总结'; btn.disabled=false; }
+}
+function startCloudPolling(){
+  if(cloudTimer) return;   // 全局唯一，重复点击不叠加
+  cloudTimer=setInterval(async()=>{
     const raw=await api('cloud_status'); if(!raw) return;
     const s=typeof raw==='string'?JSON.parse(raw):raw;
-    btn.textContent=s.message||'云端总结中…';
-    if(!s.running){ clearInterval(timer); await refreshAll(); alert(s.ok===false?(s.message||'云端总结失败'):'云端总结完成'); }
+    const wasRunning=cloudState.running;
+    cloudState={running:!!s.running, meeting_id:s.meeting_id||'', message:s.message||'', ok:s.ok};
+    if(!s.running){
+      clearInterval(cloudTimer); cloudTimer=null;
+      const doneId=cloudState.meeting_id, ok=cloudState.ok, msg=cloudState.message;
+      await refreshAll();               // 数据已写入，刷新到界面
+      updateCloudBtn();
+      if(wasRunning) alert(ok===false?(msg||'云端总结失败'):'云端总结完成');
+    } else {
+      updateCloudBtn();
+    }
   },500);
+}
+async function onCloudSummarize(){
+  if(!settings.cloud_enabled){ openSettings(); document.querySelector('#mtabs span[data-tab="ai"]')?.click(); alert('请先在「设置 → AI 总结」里开启并填写 API Key'); return; }
+  const r=await api('cloud_summarize', current.id);
+  if(r){ const o=typeof r==='string'?JSON.parse(r):r; if(o.started===false){ alert(o.error||'无法开始'); return; } }
+  cloudState={running:true, meeting_id:current.id, message:'云端总结中…', ok:null};
+  updateCloudBtn();
+  startCloudPolling();
 }
 
 function meetDate(m){ return m.record_date||m.date||''; }
@@ -564,13 +587,16 @@ function updateProcList(keys,s){
 window.onProcessFinished = function(){ };
 
 async function refreshAll(){
-  const [data, sc, st] = await Promise.all([api('get_data'), api('scan'), api('get_settings')]);
+  const [data, sc, st, cs] = await Promise.all([api('get_data'), api('scan'), api('get_settings'), api('cloud_status')]);
   if(data){ try{ const o=typeof data==='string'?JSON.parse(data):data; DB.audioBase=o.audioBase||DB.audioBase; meetings=o.meetings||[]; }catch(e){} }
   if(sc){ try{ scanInfo=typeof sc==='string'?JSON.parse(sc):sc; }catch(e){} }
   if(st){ try{ settings=typeof st==='string'?JSON.parse(st):st; }catch(e){} }
+  // 同步云端总结状态：即使切会议/刷新/重启，进度也能从后端恢复
+  if(cs){ try{ const s=typeof cs==='string'?JSON.parse(cs):cs; cloudState={running:!!s.running,meeting_id:s.meeting_id||'',message:s.message||'',ok:s.ok}; }catch(e){} }
   if(current){ const f=meetings.find(m=>m.id===current.id); current=f||(meetings[meetings.length-1]||null); }
   $('statusbar').textContent = `本机运行 · 未联网 · 共 ${meetings.length} 场会议 · ${scanInfo.new_count||0} 个新录音`;
   renderAll();
+  if(cloudState.running) startCloudPolling();   // 后端仍在跑则恢复轮询
 }
 
 function modalHtml(){

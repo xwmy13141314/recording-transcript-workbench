@@ -35,7 +35,7 @@ LOG = DATA / "启动日志.txt"
 
 PROCESS_STATE = {"running": False, "done": 0, "total": 0, "current": "", "message": ""}
 PROCESS_LOCK = threading.Lock()
-CLOUD_STATE = {"running": False, "done": 0, "total": 1, "current": "", "message": "", "ok": None}
+CLOUD_STATE = {"running": False, "done": 0, "total": 1, "current": "", "message": "", "ok": None, "meeting_id": ""}
 CLOUD_LOCK = threading.Lock()
 
 
@@ -73,7 +73,7 @@ class Api:
         with CLOUD_LOCK:
             if CLOUD_STATE["running"]:
                 return json.dumps({"started": False, "error": "已有云端总结在进行中"}, ensure_ascii=False)
-            CLOUD_STATE.update(running=True, done=0, total=1, current="", message="准备云端总结…", ok=None)
+            CLOUD_STATE.update(running=True, done=0, total=1, current="", message="准备云端总结…", ok=None, meeting_id=meeting_id)
         threading.Thread(target=self._cloud_worker, args=(meeting_id,), daemon=True).start()
         return json.dumps({"started": True}, ensure_ascii=False)
 
