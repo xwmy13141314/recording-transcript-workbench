@@ -139,6 +139,36 @@ APP_TEMPLATE = r"""<!DOCTYPE html>
   .batch-mt { display:flex; align-items:center; gap:0.4rem; font-size:0.8rem; padding:0.2rem 0; cursor:pointer; }
   .batch-kinds { display:flex; gap:1rem; align-items:center; padding-top:0.7rem; border-top:1px solid var(--border); flex-wrap:wrap; }
   .batch-kinds label { display:flex; align-items:center; gap:0.3rem; font-size:0.82rem; cursor:pointer; }
+  .mem-modal { width:56rem; max-width:94%; height:84vh; display:flex; flex-direction:column; }
+  .mem-head { display:flex; align-items:center; gap:0.6rem; margin-bottom:0.7rem; }
+  .mem-stats { font-size:0.78rem; color:var(--muted); margin-left:0.2rem; }
+  .mem-stats b { color:var(--accent); font-weight:600; }
+  .mem-filter { display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap; padding-bottom:0.6rem; border-bottom:1px solid var(--border); }
+  .mem-filter select, .mem-filter input { border:1px solid var(--border); border-radius:0.4rem; padding:0.3rem 0.5rem; font-size:0.8rem; background:var(--panel); color:var(--fg); }
+  .mem-body { overflow-y:auto; flex:1; padding-top:0.5rem; }
+  .mem-item { border:1px solid var(--border); border-radius:0.5rem; padding:0.55rem 0.7rem; margin-bottom:0.45rem; background:var(--panel); }
+  .mem-item .mt { font-size:0.85rem; line-height:1.5; }
+  .mem-item .mm { font-size:0.72rem; color:var(--muted); margin-top:0.3rem; display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center; }
+  .mem-item .mm .who { color:var(--accent); }
+  .badge { display:inline-block; font-size:0.7rem; padding:0.05rem 0.4rem; border-radius:0.3rem; background:var(--hover); color:var(--muted); }
+  .badge.todo { background:#FCEBEB; color:#A32D2D; }
+  .badge.doing { background:#E6F1FB; color:#185FA5; }
+  .badge.on_hold { background:#FAEEDA; color:#854F0B; }
+  .badge.open { background:#EEEDFE; color:#534AB7; }
+  .badge.done { background:#EAF3DE; color:#3B6D11; }
+  .badge.decided { background:var(--hover); color:var(--muted); }
+  .mem-item select.st-sel { border:1px solid var(--border); border-radius:0.35rem; padding:0.15rem 0.3rem; font-size:0.72rem; background:var(--panel); color:var(--fg); }
+  .mem-people { display:grid; grid-template-columns:12rem 1fr; gap:0.8rem; height:100%; }
+  .mem-people-list { overflow-y:auto; border-right:1px solid var(--border); padding-right:0.5rem; }
+  .mem-person { padding:0.35rem 0.5rem; border-radius:0.35rem; cursor:pointer; font-size:0.82rem; display:flex; justify-content:space-between; }
+  .mem-person:hover { background:var(--hover); }
+  .mem-person.on { background:var(--accent-soft); color:var(--accent); }
+  .mem-person .n { color:var(--muted); font-size:0.72rem; }
+  .rem-card { border:1px solid var(--border); border-left:3px solid var(--accent); border-radius:0.5rem; padding:0.6rem 0.8rem; margin-bottom:0.6rem; background:var(--panel); }
+  .rem-card .rt { font-size:0.86rem; font-weight:600; line-height:1.45; }
+  .rem-card .rr { font-size:0.75rem; color:var(--accent); margin-top:0.3rem; }
+  .rem-card .rs { font-size:0.72rem; color:var(--muted); margin-top:0.25rem; }
+  .rem-card .ract { display:flex; gap:0.4rem; margin-top:0.45rem; }
   .prog { height:0.4rem; background:var(--hover); border-radius:0.2rem; overflow:hidden; margin-top:0.5rem; }
   .prog i { display:block; height:100%; background:var(--accent); }
   .cal { margin-top:0.4rem; }
@@ -178,6 +208,8 @@ APP_TEMPLATE = r"""<!DOCTYPE html>
   <div class="titlebar"><i class="dot r"></i><i class="dot y"></i><i class="dot g"></i></div>
   <div class="toolbar">
     <span class="brand">录音转写工作台</span>
+    <button class="btn" id="reminderBtn" title="旧事回顾">🔔 提醒<span id="reminderDot" style="display:none;background:var(--accent);color:#fff;border-radius:99px;padding:0 0.35rem;margin-left:0.25rem;font-size:0.7rem"></span></button>
+    <button class="btn" id="memoryBtn">🧠 记忆库</button>
     <button class="btn" id="batchExportBtn">📦 批量导出</button>
     <button class="btn" id="refresh">↻ 刷新</button>
   </div>
@@ -227,6 +259,33 @@ APP_TEMPLATE = r"""<!DOCTYPE html>
       <label><input type="checkbox" data-kind="audio"> 原音（较大）</label>
     </div>
     <div class="modal-foot"><button class="btn" id="cancelBatch">取消</button><button class="btn pri" id="doBatchExport">导出为 ZIP</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="memoryOverlay">
+  <div class="modal mem-modal">
+    <div class="mem-head">
+      <h3 style="margin:0">🧠 记忆库</h3>
+      <div class="mem-stats" id="memStats"></div>
+      <button class="btn" id="rebuildMemory" title="重新扫描所有会议，重建记忆库">↻ 重建</button>
+      <button class="btn" id="closeMemory">✕</button>
+    </div>
+    <div class="mtabs" id="memTabs">
+      <span data-mtab="todo" class="on">待办</span>
+      <span data-mtab="people">人物</span>
+      <span data-mtab="projects">项目</span>
+    </div>
+    <div class="mem-filter" id="memFilter"></div>
+    <div class="mem-body" id="memBody"></div>
+  </div>
+</div>
+
+<div class="overlay" id="reminderOverlay">
+  <div class="modal" style="width:34rem;max-height:84vh;display:flex;flex-direction:column;">
+    <h3>🔔 这些旧事，可能又重要了</h3>
+    <div class="st" style="margin-bottom:0.6rem">根据最近的会议，系统发现下面这些之前没跟进的事，现在可能重新变得相关。</div>
+    <div class="mem-body" id="reminderList" style="flex:1"></div>
+    <div class="modal-foot"><button class="btn" id="closeReminder">知道了</button></div>
   </div>
 </div>
 
@@ -410,7 +469,7 @@ function renderCenter(){
         <div data-kind="all">📦 打包下载全部 (.zip)</div>
       </div></span></div>
     <section class="tabpane on" data-pane="summary">
-      <div class="sumbar"><span class="st">${m.cloud_summary?'🤖 云端改写':'📄 本机规则摘要'}</span><button class="btn" id="cloudBtn" ${cloudState.running&&cloudState.meeting_id===m.id?'disabled':''}>${cloudState.running&&cloudState.meeting_id===m.id?(esc(cloudState.message)||'云端总结中…'):(settings.cloud_enabled?'云端重写总结':'开启云端总结')}</button></div>
+      <div class="sumbar"><span class="st">${m.cloud_summary?'🤖 云端改写':'📄 本机规则摘要'}</span><span style="display:flex;gap:0.4rem;margin-left:auto"><button class="btn" id="memOfMeeting" data-id="${esc(m.id)}">🧠 本场沉淀</button><button class="btn" id="cloudBtn" ${cloudState.running&&cloudState.meeting_id===m.id?'disabled':''}>${cloudState.running&&cloudState.meeting_id===m.id?(esc(cloudState.message)||'云端总结中…'):(settings.cloud_enabled?'云端重写总结':'开启云端总结')}</button></span></div>
       ${m.summary_content ? renderSummaryMd(m) : `<div class="card"><h5>一句话摘要</h5><div class="pt">${marked(lead,terms)}</div></div>
       <div class="card"><h5>关键要点</h5>${segs.slice(0,8).map(s=>`<div class="pt"><span class="ts">${fmt(s.start)}</span>${marked(s.text,terms)}</div>`).join('')||'<div class="st">(无)</div>'}</div>`}
     </section>
@@ -428,6 +487,10 @@ function renderCenter(){
   });
   bindTimeline(); bindWorkbench(); bindSummaryFold(); setAudio();
   const cb=$('cloudBtn'); if(cb) cb.onclick=onCloudSummarize;
+  const mom=$('memOfMeeting'); if(mom) mom.onclick=async()=>{
+    memTab='todo'; memFilter={status:'all',person:'',q:'',meeting:mom.dataset.id};
+    await openMemory();
+  };
   bindExport();
   document.querySelectorAll('.speaker').forEach(sp=>sp.onclick=()=>{
     const i=Number(sp.dataset.i), old=current.segments[i]?.speaker||'';
@@ -463,6 +526,156 @@ async function doExport(kind){
   const o=typeof r==='string'?JSON.parse(r):r;
   if(o.ok) alert('已保存到：\n'+o.path);
   else if(!o.cancelled) alert('导出失败：'+(o.error||'未知错误'));
+}
+
+// ============ 记忆库 ============
+let memData=null, memTab='todo', memFilter={status:'open',person:'',q:'',meeting:''}, memPersonSel='';
+const MEM_STATUSES=[['todo','待办'],['doing','进行中'],['on_hold','搁置'],['done','已完成'],['cancelled','已取消'],['open','待确认'],['decided','已决定']];
+
+async function loadMemory(force){
+  if(memData && !force) return memData;
+  const r=await api('get_memory');
+  memData = r ? (typeof r==='string'?JSON.parse(r):r) : {items:[],people:[],projects:[],stats:{}};
+  return memData;
+}
+async function openMemory(){
+  $('memoryOverlay').classList.add('on');
+  $('memBody').innerHTML='<div class="st">加载中…</div>';
+  await loadMemory(true);
+  renderMem();
+}
+function renderMem(){
+  if(!memData) return;
+  const st=memData.stats||{};
+  $('memStats').innerHTML=`未闭环 <b>${st.open||0}</b> · 人物 <b>${st.people||0}</b> · 共 ${st.total||0} 条`;
+  document.querySelectorAll('#memTabs span').forEach(x=>x.classList.toggle('on',x.dataset.mtab===memTab));
+  renderMemFilter();
+  if(memTab==='todo') renderMemTodo();
+  else if(memTab==='people') renderMemPeople();
+  else renderMemProjects();
+}
+function renderMemFilter(){
+  const f=$('memFilter');
+  if(memTab!=='todo'){ f.innerHTML=''; return; }
+  const people=(memData.people||[]).map(p=>p.name);
+  const mtLabel = memFilter.meeting ? (meetings.find(m=>m.id===memFilter.meeting)?.title||'本场会议') : '';
+  f.innerHTML=`
+    ${memFilter.meeting?`<span class="badge open">只看：${esc(mtLabel)} <a href="javascript:void(0)" id="memClearMeeting" style="color:inherit;text-decoration:underline;margin-left:0.2rem">清除</a></span>`:''}
+    <select id="memStatus">
+      <option value="open" ${memFilter.status==='open'?'selected':''}>未闭环（待办/进行中/搁置/待确认）</option>
+      <option value="todo" ${memFilter.status==='todo'?'selected':''}>仅待办</option>
+      <option value="doing" ${memFilter.status==='doing'?'selected':''}>进行中</option>
+      <option value="on_hold" ${memFilter.status==='on_hold'?'selected':''}>搁置</option>
+      <option value="all" ${memFilter.status==='all'?'selected':''}>全部</option>
+      <option value="done" ${memFilter.status==='done'?'selected':''}>已完成</option>
+    </select>
+    <select id="memPerson"><option value="">全部人物</option>${people.map(n=>`<option ${memFilter.person===n?'selected':''}>${esc(n)}</option>`).join('')}</select>
+    <input id="memQ" placeholder="搜索内容…" value="${esc(memFilter.q)}" style="flex:1;min-width:8rem">`;
+  const cm=$('memClearMeeting'); if(cm) cm.onclick=()=>{ memFilter.meeting=''; renderMem(); };
+  $('memStatus').onchange=e=>{ memFilter.status=e.target.value; renderMem(); };
+  $('memPerson').onchange=e=>{ memFilter.person=e.target.value; renderMem(); };
+  $('memQ').oninput=e=>{ memFilter.q=e.target.value.toLowerCase(); renderMemTodo(); };
+}
+function memFilteredItems(){
+  let items=memData.items||[];
+  const f=memFilter;
+  if(f.status==='open') items=items.filter(x=>['todo','doing','on_hold','open'].includes(x.status));
+  else if(f.status!=='all') items=items.filter(x=>x.status===f.status);
+  if(f.person) items=items.filter(x=>(x.people||[]).includes(f.person));
+  if(f.meeting) items=items.filter(x=>x.meeting_id===f.meeting);
+  if(f.q) items=items.filter(x=>(x.text||'').toLowerCase().includes(f.q)||(x.meeting_title||'').toLowerCase().includes(f.q));
+  return items;
+}
+function memItemHtml(it){
+  const opts=MEM_STATUSES.map(([v,l])=>`<option value="${v}" ${it.status===v?'selected':''}>${l}</option>`).join('');
+  const who=(it.people||[]).length?`<span class="who">${esc((it.people||[]).join('、'))}</span>`:'';
+  return `<div class="mem-item" data-id="${esc(it.id)}">
+    <div class="mt"><span class="badge ${it.status}">${esc(it.status_label||it.status)}</span> ${esc(it.text)}</div>
+    <div class="mm">${who}${it.due?`<span>截止 ${esc(it.due)}</span>`:''}<span>${esc(it.meeting_date||'')}${it.ref?' '+esc(it.ref):''}</span>
+      <span style="margin-left:auto"><select class="st-sel" data-id="${esc(it.id)}">${opts}</select></span></div>
+  </div>`;
+}
+function renderMemTodo(){
+  const items=memFilteredItems();
+  $('memBody').innerHTML = items.length ? items.map(memItemHtml).join('') : '<div class="st">没有符合条件的条目。</div>';
+  $('memBody').querySelectorAll('.st-sel').forEach(sel=>sel.onchange=async e=>{
+    const id=e.target.dataset.id, status=e.target.value;
+    await api('update_memory_item', id, status, '');
+    const it=(memData.items||[]).find(x=>x.id===id);
+    if(it){ it.status=status; const lb=MEM_STATUSES.find(s=>s[0]===status); it.status_label=lb?lb[1]:status; }
+    renderMem();
+  });
+}
+function renderMemPeople(){
+  const people=(memData.people||[]).slice().sort((a,b)=>((b.item_count||0)-(a.item_count||0))||((b.meeting_count||0)-(a.meeting_count||0)));
+  if(!people.length){ $('memBody').innerHTML='<div class="st">还没有人物档案。处理或重建会议后自动生成。</div>'; return; }
+  if(!memPersonSel || !people.some(p=>p.name===memPersonSel)) memPersonSel=people[0].name;
+  const left=people.map(p=>`<div class="mem-person ${p.name===memPersonSel?'on':''}" data-name="${esc(p.name)}"><span>${esc(p.name)}</span><span class="n">${p.item_count||0} 条</span></div>`).join('');
+  const mine=(memData.items||[]).filter(x=>(x.people||[]).includes(memPersonSel));
+  const right = mine.length ? mine.map(memItemHtml).join('') : '<div class="st">这个人暂时没有相关事项。</div>';
+  $('memBody').innerHTML=`<div class="mem-people"><div class="mem-people-list">${left}</div><div style="overflow-y:auto">${right}</div></div>`;
+  $('memBody').querySelectorAll('.mem-person').forEach(el=>el.onclick=()=>{ memPersonSel=el.dataset.name; renderMemPeople(); });
+  $('memBody').querySelectorAll('.st-sel').forEach(sel=>sel.onchange=async e=>{
+    const id=e.target.dataset.id, status=e.target.value;
+    await api('update_memory_item', id, status, '');
+    const it=(memData.items||[]).find(x=>x.id===id);
+    if(it){ it.status=status; const lb=MEM_STATUSES.find(s=>s[0]===status); it.status_label=lb?lb[1]:status; }
+    renderMemPeople();
+  });
+}
+function renderMemProjects(){
+  const items=memData.items||[];
+  const by={};
+  items.forEach(x=>{ const k=x.meeting_title||'未命名会议'; (by[k]=by[k]||[]).push(x); });
+  const keys=Object.keys(by).sort();
+  if(!keys.length){ $('memBody').innerHTML='<div class="st">还没有沉淀内容。</div>'; return; }
+  $('memBody').innerHTML=keys.map(k=>{
+    const list=by[k].sort((a,b)=>['todo','doing','on_hold','open'].includes(a.status)?-1:1);
+    return `<div class="batch-day"><div class="batch-day-h">${esc(k)}<span class="st">${list.length} 条</span></div><div style="margin-top:0.3rem">${list.map(memItemHtml).join('')}</div></div>`;
+  }).join('');
+  $('memBody').querySelectorAll('.st-sel').forEach(sel=>sel.onchange=async e=>{
+    const id=e.target.dataset.id, status=e.target.value;
+    await api('update_memory_item', id, status, '');
+    const it=(memData.items||[]).find(x=>x.id===id);
+    if(it){ it.status=status; const lb=MEM_STATUSES.find(s=>s[0]===status); it.status_label=lb?lb[1]:status; }
+    renderMemProjects();
+  });
+}
+async function loadReminderDot(){
+  try{
+    const r=await api('get_reminders',14); const o=r?(typeof r==='string'?JSON.parse(r):r):{};
+    const n=(o.reminders||[]).length, dot=$('reminderDot');
+    if(dot){ if(n>0){ dot.style.display='inline-block'; dot.textContent=n; } else { dot.style.display='none'; } }
+    return o.reminders||[];
+  }catch(e){ return []; }
+}
+async function openReminders(){
+  const list=await loadReminderDot();
+  const box=$('reminderList');
+  if(!list.length){ box.innerHTML='<div class="st" style="padding:1rem 0">暂时没有需要回顾的旧事。等积累更多会议后会自动出现。</div>'; }
+  else {
+    box.innerHTML=list.map(r=>{ const it=r.item;
+      return `<div class="rem-card" data-id="${esc(it.id)}">
+        <div class="rt">${esc(it.text)}</div>
+        <div class="rr">${esc((r.reasons||[]).join(' · '))}</div>
+        <div class="rs">来自「${esc(it.meeting_title||'')}」${it.meeting_date?' · '+esc(it.meeting_date):''} · ${r.age_days}天前 · 状态：${esc(r.status_label||'')}</div>
+        <div class="ract"><button class="btn" data-act="done" data-id="${esc(it.id)}">标记完成</button><button class="btn" data-act="open" data-id="${esc(it.meeting_id)}">查看会议</button></div>
+      </div>`;
+    }).join('');
+    box.querySelectorAll('button[data-act="done"]').forEach(b=>b.onclick=async e=>{
+      await api('update_memory_item', e.target.dataset.id, 'done', '');
+      e.target.closest('.rem-card').remove();
+      loadReminderDot();
+    });
+    box.querySelectorAll('button[data-act="open"]').forEach(b=>b.onclick=async e=>{
+      const mid=e.target.dataset.id; const m=meetings.find(x=>x.id===mid);
+      $('reminderOverlay').classList.remove('on');
+      if(m){ openMeeting(mid); }
+    });
+    // 标记已展示，进入冷却期
+    api('mark_reminders_seen', JSON.stringify(list.map(r=>r.item.id)));
+  }
+  $('reminderOverlay').classList.add('on');
 }
 
 function batchDates(){
@@ -692,6 +905,7 @@ async function refreshAll(){
   $('statusbar').textContent = `本机运行 · 未联网 · 共 ${meetings.length} 场会议 · ${scanInfo.new_count||0} 个新录音`;
   renderAll();
   if(cloudState.running) startCloudPolling();   // 后端仍在跑则恢复轮询
+  loadReminderDot();                            // 刷新"旧事回顾"红点
 }
 
 function modalHtml(){
@@ -815,6 +1029,25 @@ document.querySelectorAll('#mtabs span').forEach(sp=>sp.onclick=()=>{
   renderModal();
 });
 $('overlay').onclick=e=>{ if(e.target===$('overlay')) closeSettings(); };
+
+// 记忆库
+$('memoryBtn').onclick=openMemory;
+$('closeMemory').onclick=()=>$('memoryOverlay').classList.remove('on');
+$('memoryOverlay').onclick=e=>{ if(e.target===$('memoryOverlay')) e.target.classList.remove('on'); };
+document.querySelectorAll('#memTabs span').forEach(sp=>sp.onclick=()=>{ memTab=sp.dataset.mtab; renderMem(); });
+$('rebuildMemory').onclick=async()=>{
+  const b=$('rebuildMemory'); b.disabled=true; b.textContent='重建中…';
+  const r=await api('rebuild_memory');
+  b.disabled=false; b.textContent='↻ 重建';
+  await loadMemory(true); renderMem();
+  const o=r?(typeof r==='string'?JSON.parse(r):r):{};
+  if(o.ok) alert(`记忆库已重建：${o.meetings} 场会议，共 ${o.items} 条记忆，${o.people} 个人物。`);
+  else alert('重建失败：'+(o.error||'未知错误'));
+};
+// 提醒
+$('reminderBtn').onclick=openReminders;
+$('closeReminder').onclick=()=>$('reminderOverlay').classList.remove('on');
+$('reminderOverlay').onclick=e=>{ if(e.target===$('reminderOverlay')) e.target.classList.remove('on'); };
 
 // 批量导出
 $('batchExportBtn').onclick=openBatch;

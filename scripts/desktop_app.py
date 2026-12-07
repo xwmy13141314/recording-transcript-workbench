@@ -119,6 +119,12 @@ class Api:
                         target["segments"][i]["speaker"] = name
 
             mutate_index(_merge)
+            # 总结更新后，同步刷新这场会议的长期记忆
+            try:
+                import memory as memmod
+                memmod.ingest_meeting(m)
+            except Exception as exc:  # noqa: BLE001
+                log(f"云端总结后抽取记忆失败: {exc}")
         except Exception as exc:  # noqa: BLE001
             log(f"cloud_summarize 失败: {exc}")
             with CLOUD_LOCK:
@@ -279,6 +285,17 @@ class Api:
             from datetime import datetime
             state["last_scan"] = datetime.now().isoformat(timespec="seconds")
             save_scan_state(state)
+            # 新录音转写归档后，把它们的总结沉淀进记忆库
+            try:
+                import memory as memmod
+                from config import INDEX as _IDX
+                latest = json.loads(_IDX.read_text(encoding="utf-8")) if _IDX.exists() else {"meetings": []}
+                done_set = set(done)
+                for m in latest.get("meetings", []):
+                    if m.get("title", "") in done_set or (m.get("source", "") in done_set):
+                        memmod.ingest_meeting(m)
+            except Exception as exc:  # noqa: BLE001
+                log(f"处理新录音后抽取记忆失败: {exc}")
         except Exception as exc:  # noqa: BLE001
             log(f"process_new 失败: {exc}")
             failed.append(str(exc))
@@ -367,6 +384,72 @@ class Api:
             return json.dumps({"ok": True, "path": str(target)}, ensure_ascii=False)
         except Exception as exc:  # noqa: BLE001
             log(f"export_meeting 失败: {exc}")
+            return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+
+    def get_memory(self) -> str:
+        """读取记忆库视图：待办/人物/项目/统计。"""
+        try:
+            import memory as memmod
+            return json.dumps(memmod.get_memory_view(), ensure_ascii=False)
+        except Exception as exc:  # noqa: BLE001
+            log(f"get_memory 失败: {exc}")
+            return json.dumps({"items": [], "people": [], "projects": [], "stats": {}, "error": str(exc)}, ensure_ascii=False)
+
+    def rebuild_memory(self) -> str:
+        """对全部会议重建记忆库（保留用户改过的状态）。"""
+        try:
+            import memory as memmod
+            r = memmod.ingest_all()
+            log(f"记忆库重建: {r}")
+            return json.dumps({"ok": True, **r}, ensure_ascii=False)
+        except Exception as exc:  # noqa: BLE001
+            log(f"rebuild_memory 失败: {exc}")
+            return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+
+    def extract_memory(self, meeting_id: str) -> str:
+        """对单场会议抽取记忆并合并（供手动触发/新会议后调用）。"""
+        try:
+            import memory as memmod
+            from config import INDEX
+            idx = json.loads(INDEX.read_text(encoding="utf-8")) if INDEX.exists() else {"meetings": []}
+            m = next((x for x in idx.get("meetings", []) if x.get("id") == meeting_id), None)
+            if not m:
+                return json.dumps({"ok": False, "error": "找不到会议"}, ensure_ascii=False)
+            r = memmod.ingest_meeting(m)
+            return json.dumps({"ok": True, **r}, ensure_ascii=False)
+        except Exception as exc:  # noqa: BLE001
+            log(f"extract_memory 失败: {exc}")
+            return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+
+    def update_memory_item(self, item_id: str, status: str = "", note: str = "") -> str:
+        """更新记忆条目的状态/备注。"""
+        try:
+            import memory as memmod
+            r = memmod.update_item(item_id, status or None, note if note != "" else None)
+            return json.dumps(r, ensure_ascii=False)
+        except Exception as exc:  # noqa: BLE001
+            log(f"update_memory_item 失败: {exc}")
+            return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+
+    def get_reminders(self, days: int = 14) -> str:
+        """主动回顾：哪些旧事因最近会议重新变得重要。"""
+        try:
+            import memory as memmod
+            rem = memmod.compute_reminders(days=int(days or 14))
+            return json.dumps({"reminders": rem}, ensure_ascii=False)
+        except Exception as exc:  # noqa: BLE001
+            log(f"get_reminders 失败: {exc}")
+            return json.dumps({"reminders": [], "error": str(exc)}, ensure_ascii=False)
+
+    def mark_reminders_seen(self, ids_json: str) -> str:
+        """标记提醒已查看，进入冷却期避免反复打扰。"""
+        try:
+            import memory as memmod
+            ids = json.loads(ids_json) if isinstance(ids_json, str) else ids_json
+            memmod.mark_surfaced(ids or [])
+            return json.dumps({"ok": True}, ensure_ascii=False)
+        except Exception as exc:  # noqa: BLE001
+            log(f"mark_reminders_seen 失败: {exc}")
             return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
 
     def export_batch(self, meeting_ids_json: str, kinds_json: str) -> str:
