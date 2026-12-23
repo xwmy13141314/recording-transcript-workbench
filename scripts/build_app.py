@@ -41,6 +41,11 @@ APP_TEMPLATE = r"""<!DOCTYPE html>
   .btn { border:1px solid var(--border); background:var(--panel); border-radius:0.45rem; padding:0.3rem 0.7rem; cursor:pointer; font-size:0.85rem; }
   .btn:hover { background:var(--hover); }
   .btn.pri { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .btn.danger { color:#A32D2D; border-color:#E7B9B9; }
+  .btn.danger:hover { background:#FCEBEB; }
+  .del-opt { display:flex; align-items:flex-start; gap:0.45rem; font-size:0.82rem; margin-top:0.7rem; padding:0.6rem 0.7rem; background:var(--hover); border-radius:0.5rem; cursor:pointer; }
+  .del-opt input { margin-top:0.15rem; }
+  .del-files { font-size:0.78rem; color:var(--muted); margin-top:0.5rem; line-height:1.7; }
   .layout { flex:1; min-height:0; display:grid; grid-template-columns:15.5rem minmax(0,1fr) 15rem; }
   .col { min-width:0; overflow:auto; }
   .left { background:var(--left-bg); border-right:1px solid var(--border); padding:0.8rem; display:flex; flex-direction:column; }
@@ -289,6 +294,15 @@ APP_TEMPLATE = r"""<!DOCTYPE html>
   </div>
 </div>
 
+<div class="overlay" id="delOverlay">
+  <div class="modal" style="width:30rem">
+    <h3>删除这条录音记录？</h3>
+    <div id="delInfo"></div>
+    <label class="del-opt"><input type="checkbox" id="delSource"><span>同时删除<strong>源录音文件</strong>（移入回收站，可恢复）<br><span class="st" id="delSourcePath"></span></span></label>
+    <div class="modal-foot"><button class="btn" id="cancelDel">取消</button><button class="btn danger" id="confirmDel">确认删除</button></div>
+  </div>
+</div>
+
 <script id="data" type="application/json">__DATA__</script>
 <script>
 const INIT = JSON.parse(document.getElementById('data').textContent);
@@ -467,7 +481,8 @@ function renderCenter(){
         <div data-kind="transcript">⬇ 下载逐字稿 (.md)</div>
         <div data-kind="audio">⬇ 下载原音</div>
         <div data-kind="all">📦 打包下载全部 (.zip)</div>
-      </div></span></div>
+      </div></span>
+      <button class="btn danger" id="deleteMeetingBtn" title="删除这条录音记录">🗑 删除</button></div>
     <section class="tabpane on" data-pane="summary">
       <div class="sumbar"><span class="st">${m.cloud_summary?'🤖 云端改写':'📄 本机规则摘要'}</span><span style="display:flex;gap:0.4rem;margin-left:auto"><button class="btn" id="memOfMeeting" data-id="${esc(m.id)}">🧠 本场沉淀</button><button class="btn" id="cloudBtn" ${cloudState.running&&cloudState.meeting_id===m.id?'disabled':''}>${cloudState.running&&cloudState.meeting_id===m.id?(esc(cloudState.message)||'云端总结中…'):(settings.cloud_enabled?'云端重写总结':'开启云端总结')}</button></span></div>
       ${m.summary_content ? renderSummaryMd(m) : `<div class="card"><h5>一句话摘要</h5><div class="pt">${marked(lead,terms)}</div></div>
@@ -487,6 +502,7 @@ function renderCenter(){
   });
   bindTimeline(); bindWorkbench(); bindSummaryFold(); setAudio();
   const cb=$('cloudBtn'); if(cb) cb.onclick=onCloudSummarize;
+  const delb=$('deleteMeetingBtn'); if(delb) delb.onclick=()=>openDelete(m.id);
   const mom=$('memOfMeeting'); if(mom) mom.onclick=async()=>{
     memTab='todo'; memFilter={status:'all',person:'',q:'',meeting:mom.dataset.id};
     await openMemory();
@@ -519,6 +535,47 @@ function bindExport(){
     await doExport(it.dataset.kind);
   });
 }
+let delTarget=null;
+function openDelete(id){
+  const m=meetings.find(x=>x.id===id); if(!m) return;
+  if(cloudState.running && cloudState.meeting_id===id){ alert('这场会议正在云端总结中，请等完成后再删除。'); return; }
+  delTarget=m;
+  const memN=memData ? (memData.items||[]).filter(x=>x.meeting_id===id).length : null;
+  const files=[];
+  if(m.transcript) files.push('逐字稿');
+  if(m.summary) files.push('会议总结');
+  if(m.audio) files.push('归档音频');
+  $('delInfo').innerHTML=`
+    <div style="font-weight:600;font-size:0.92rem;margin-bottom:0.35rem">${esc(m.title)}</div>
+    <div class="st">录音于 ${esc(m.record_date||m.date||'')} · 时长 ${fmt(m.duration)}</div>
+    <div class="del-files">将删除：会议记录索引${files.length?'、'+files.join('、'):''}${memN!==null?'，以及关联记忆 '+memN+' 条':''}。<br>文件会移入 Windows 回收站，可恢复。</div>`;
+  $('delSourcePath').textContent = m.source ? ('源文件：'+(scanInfo.dir?scanInfo.dir+'\\':'')+m.source) : '未找到源文件信息';
+  $('delSource').disabled = !m.source;
+  $('delSource').checked = false;
+  $('delOverlay').classList.add('on');
+}
+async function confirmDelete(){
+  if(!delTarget) return;
+  const target=delTarget, withSrc=$('delSource').checked;
+  const btn=$('confirmDel'); btn.disabled=true; btn.textContent='删除中…';
+  const r=await api('delete_meeting', target.id, withSrc);
+  btn.disabled=false; btn.textContent='确认删除';
+  if(!r){ alert('删除失败：未连接到本机服务'); return; }
+  const o=typeof r==='string'?JSON.parse(r):r;
+  if(!o.ok){ alert('删除失败：'+(o.error||'未知错误')); return; }
+  // 清理星标
+  try{ delete stars[target.id]; localStorage.setItem('luyinka_stars', JSON.stringify(stars)); }catch(e){}
+  delTarget=null;
+  $('delOverlay').classList.remove('on');
+  await refreshAll();
+  let msg='已删除这条录音记录。';
+  if(o.removed_files&&o.removed_files.length) msg+='\n文件 '+o.removed_files.length+' 个已移入回收站。';
+  if(o.source_removed) msg+='\n源录音文件也已移入回收站。';
+  if(o.removed_items) msg+='\n已清理关联记忆 '+o.removed_items+' 条。';
+  if(o.errors&&o.errors.length) msg+='\n\n注意：'+o.errors.join('；');
+  alert(msg);
+}
+
 async function doExport(kind){
   if(!current) return;
   const r=await api('export_meeting', current.id, kind);
@@ -1048,6 +1105,10 @@ $('rebuildMemory').onclick=async()=>{
 $('reminderBtn').onclick=openReminders;
 $('closeReminder').onclick=()=>$('reminderOverlay').classList.remove('on');
 $('reminderOverlay').onclick=e=>{ if(e.target===$('reminderOverlay')) e.target.classList.remove('on'); };
+// 删除会议
+$('cancelDel').onclick=()=>{ delTarget=null; $('delOverlay').classList.remove('on'); };
+$('confirmDel').onclick=confirmDelete;
+$('delOverlay').onclick=e=>{ if(e.target===$('delOverlay')){ delTarget=null; e.target.classList.remove('on'); } };
 
 // 批量导出
 $('batchExportBtn').onclick=openBatch;

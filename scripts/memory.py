@@ -367,6 +367,50 @@ def update_item(item_id: str, status: str | None = None, note: str | None = None
     return {"ok": False, "error": "未找到该条目"}
 
 
+def remove_meeting(meeting_id: str) -> dict:
+    """删除一场会议的全部记忆条目，并重算人物档案（会议数/事项数）。"""
+    mem = load_memory()
+    before = len(mem["items"])
+    mem["items"] = [it for it in mem["items"] if it.get("meeting_id") != meeting_id]
+    removed = before - len(mem["items"])
+
+    # 重算人物：以剩余索引会议 + 剩余记忆条目为准
+    try:
+        idx = json.loads(INDEX.read_text(encoding="utf-8")) if INDEX.exists() else {"meetings": []}
+        meetings = idx.get("meetings", [])
+    except Exception:
+        meetings = []
+
+    stats: dict[str, dict] = {}
+    for m in meetings:
+        mid = m.get("id")
+        mdate = m.get("record_date") or m.get("date") or _today()
+        names: set[str] = set()
+        for s in (m.get("speakers_inferred") or []):
+            n = _clean_name(s.get("name", "") if isinstance(s, dict) else str(s))
+            if n:
+                names.add(n)
+        for it in mem["items"]:
+            if it.get("meeting_id") == mid:
+                names.update(it.get("people") or [])
+        for n in names:
+            st = stats.setdefault(n, {"name": n, "aliases": [], "meeting_count": 0,
+                                      "first_seen": mdate, "last_seen": mdate})
+            st["meeting_count"] += 1
+            st["first_seen"] = min(st["first_seen"], mdate)
+            st["last_seen"] = max(st["last_seen"], mdate)
+
+    # 保留已有 aliases
+    old_people = {p.get("name"): p for p in mem.get("people", [])}
+    for n, st in stats.items():
+        if n in old_people and old_people[n].get("aliases"):
+            st["aliases"] = old_people[n]["aliases"]
+    mem["people"] = sorted(stats.values(), key=lambda x: (-x["meeting_count"], x["name"]))
+
+    save_memory(mem)
+    return {"ok": True, "removed_items": removed, "people": len(mem["people"])}
+
+
 # ---------------- 主动提醒：旧事复活 ----------------
 
 def _parse_date(s: str):

@@ -49,6 +49,45 @@ def log(msg: str) -> None:
         pass
 
 
+def _trash(path: Path) -> bool:
+    """把文件移入 Windows 回收站（可恢复），失败返回 False。不直接永久删除。"""
+    try:
+        if not path.exists():
+            return True
+        if sys.platform != "win32":
+            return False
+        import ctypes
+        from ctypes import wintypes
+
+        class SHFILEOPSTRUCTW(ctypes.Structure):
+            _fields_ = [
+                ("hwnd", wintypes.HWND),
+                ("wFunc", wintypes.UINT),
+                ("pFrom", wintypes.LPCWSTR),
+                ("pTo", wintypes.LPCWSTR),
+                ("fFlags", ctypes.c_uint16),
+                ("fAnyOperationsAborted", wintypes.BOOL),
+                ("hNameMappings", ctypes.c_void_p),
+                ("lpszProgressTitle", wintypes.LPCWSTR),
+            ]
+
+        FO_DELETE = 3
+        FOF_ALLOWUNDO = 0x40
+        FOF_NOCONFIRMATION = 0x10
+        FOF_SILENT = 0x4
+        op = SHFILEOPSTRUCTW()
+        op.hwnd = 0
+        op.wFunc = FO_DELETE
+        op.pFrom = str(path) + "\0\0"
+        op.pTo = None
+        op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT
+        res = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+        return res == 0 and not op.fAnyOperationsAborted
+    except Exception as exc:  # noqa: BLE001
+        log(f"_trash 失败 {path}: {exc}")
+        return False
+
+
 class Api:
     """暴露给前端的本地 API。所有方法只操作本机文件。"""
 
@@ -450,6 +489,85 @@ class Api:
             return json.dumps({"ok": True}, ensure_ascii=False)
         except Exception as exc:  # noqa: BLE001
             log(f"mark_reminders_seen 失败: {exc}")
+            return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+
+    def delete_meeting(self, meeting_id: str, delete_source: bool = False) -> str:
+        """删除一场会议：索引条目 + 归档文件（转写/总结/音频）+ 记忆条目。
+
+        文件移入 Windows 回收站（可恢复），不永久删除。
+        delete_source=True 时同时删除录音目录里的源文件。
+        """
+        try:
+            from config import INDEX
+            from settings import load_scan_state, save_scan_state, mutate_index
+            import memory as memmod
+
+            idx = json.loads(INDEX.read_text(encoding="utf-8")) if INDEX.exists() else {"meetings": []}
+            m = next((x for x in idx.get("meetings", []) if x.get("id") == meeting_id), None)
+            if not m:
+                return json.dumps({"ok": False, "error": "找不到会议"}, ensure_ascii=False)
+
+            removed, errors = [], []
+            data_root = DATA.resolve()
+
+            # 1) 归档文件（转写/总结/音频副本），仅允许 DATA 目录内
+            for key in ("audio", "transcript", "summary"):
+                rel = m.get(key) or ""
+                if not rel:
+                    continue
+                p = (DATA / rel)
+                try:
+                    p = p.resolve()
+                    p.relative_to(data_root)
+                except (ValueError, OSError):
+                    errors.append(f"路径不在工作台目录内，跳过：{rel}")
+                    continue
+                if p.exists():
+                    if _trash(p):
+                        removed.append(str(p))
+                    else:
+                        errors.append(f"无法移入回收站：{p.name}")
+
+            # 2) 源录音文件（可选）
+            src_removed = ""
+            delete_source = delete_source in (True, 1, "1", "true", "True")
+            if delete_source:
+                state = load_scan_state()
+                files = state.get("files", {})
+                src_name = m.get("source") or ""
+                size = m.get("size")
+                for k in list(files.keys()):
+                    if src_name and src_name in k and (size is None or k.endswith(f"|{size}")):
+                        sp = Path(k.rsplit("|", 1)[0])
+                        if sp.exists():
+                            if _trash(sp):
+                                src_removed = str(sp)
+                                removed.append(str(sp))
+                            else:
+                                errors.append(f"无法移入回收站：{sp.name}")
+                        files.pop(k, None)
+                save_scan_state(state)
+
+            # 3) 移除索引条目（文件锁内）
+            def _drop(latest: dict):
+                latest["meetings"] = [x for x in latest.get("meetings", []) if x.get("id") != meeting_id]
+
+            mutate_index(_drop)
+
+            # 4) 清理记忆库
+            mem_res = {"removed_items": 0}
+            try:
+                mem_res = memmod.remove_meeting(meeting_id)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"记忆库清理失败：{exc}")
+
+            log(f"删除会议成功: {meeting_id} | 文件 {len(removed)} 个 | 记忆 {mem_res.get('removed_items', 0)} 条")
+            return json.dumps({
+                "ok": True, "removed_files": removed, "removed_items": mem_res.get("removed_items", 0),
+                "source_removed": src_removed, "errors": errors,
+            }, ensure_ascii=False)
+        except Exception as exc:  # noqa: BLE001
+            log(f"delete_meeting 失败: {exc}")
             return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
 
     def export_batch(self, meeting_ids_json: str, kinds_json: str) -> str:
